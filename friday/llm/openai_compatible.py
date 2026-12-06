@@ -8,6 +8,7 @@ import httpx
 
 from friday.config import ProviderSettings, RequestSettings
 from friday.llm.base import ChatOutput, LLMError, Message
+from friday.llm.turn import Turn
 
 
 class OpenAICompatibleProvider:
@@ -34,6 +35,25 @@ class OpenAICompatibleProvider:
         endpoint = f"{self.provider.base_url.rstrip('/')}/chat/completions"
         if stream:
             return self._stream(endpoint, headers, payload)
+        return self._completion(endpoint, headers, payload)[0].content or ""
+
+    def turn(
+        self, messages: list[dict[str, object]], tools: list[dict[str, object]], max_tokens: int,
+    ) -> tuple[Turn, int]:
+        payload: dict[str, object] = {
+            "model": self.provider.model, "messages": messages, "max_tokens": max_tokens,
+        }
+        if tools:
+            payload["tools"] = tools
+        return self._completion(
+            f"{self.provider.base_url.rstrip('/')}/chat/completions",
+            {"Authorization": f"Bearer {self.provider.api_key}"} if self.provider.api_key else {},
+            payload,
+        )
+
+    def _completion(
+        self, endpoint: str, headers: dict[str, str], payload: dict[str, object],
+    ) -> tuple[Turn, int]:
         for attempt in range(self.request.retries + 1):
             try:
                 response = httpx.post(
@@ -42,11 +62,19 @@ class OpenAICompatibleProvider:
                 )
                 response.raise_for_status()
                 data = response.json()
-                return str(data["choices"][0]["message"].get("content") or "")
-            except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+                message = Turn.model_validate(data["choices"][0]["message"])
+                usage = int((data.get("usage") or {}).get("total_tokens", 0))
+                return message, usage
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
                 if attempt >= self.request.retries:
                     raise LLMError(self._message(exc)) from exc
-                time.sleep(min(0.5 * (2**attempt), 4))
+                delay = min(0.5 * (2**attempt), 4)
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+                    try:
+                        delay = max(delay, float(exc.response.headers.get("retry-after", 0)))
+                    except ValueError:
+                        pass
+                time.sleep(min(delay, self.request.timeout_seconds))
         raise LLMError("Request failed unexpectedly.")
 
     def _stream(

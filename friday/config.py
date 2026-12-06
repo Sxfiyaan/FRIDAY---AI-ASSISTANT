@@ -8,6 +8,9 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
+from friday.safety.policy import Decision
+from friday.tools.registry import Risk
+
 
 class ProviderSettings(BaseModel):
     base_url: str
@@ -25,11 +28,22 @@ class LoggingSettings(BaseModel):
     path: Path = Path("logs/friday.jsonl")
 
 
+class AgentSettings(BaseModel):
+    workspaces: list[Path] = Field(min_length=1)
+    audit_db: Path
+    eval_cases: Path
+    permissions: dict[Risk, Decision]
+    max_steps: int = Field(default=16, ge=1)
+    max_failures: int = Field(default=3, ge=1)
+    token_budget: int = Field(default=32000, ge=1)
+
+
 class Settings(BaseModel):
     provider: Literal["groq", "ollama"]
     providers: dict[str, ProviderSettings]
     request: RequestSettings = RequestSettings()
     logging: LoggingSettings = LoggingSettings()
+    agent: AgentSettings | None = None
 
     def selected_provider(self) -> ProviderSettings:
         return self.providers[self.provider]
@@ -48,4 +62,10 @@ def load_settings(path: Path | None = None) -> Settings:
             env_value = os.getenv(env_name)
             if env_value:
                 provider["api_key"] = env_value
-    return Settings.model_validate(raw)
+    settings = Settings.model_validate(raw)
+    if settings.agent:
+        agent = settings.agent
+        agent.workspaces = [(path.parent / p).resolve() for p in agent.workspaces]
+        agent.audit_db = (path.parent / agent.audit_db).resolve()
+        agent.eval_cases = (path.parent / agent.eval_cases).resolve()
+    return settings

@@ -1,19 +1,24 @@
 """Typer command line interface for FRIDAY."""
 
+import json
+import sqlite3
 from collections.abc import Iterator
 from typing import cast
 
 import typer
 
-from friday.config import Settings, load_settings
+from friday.agent.evaluation import evaluate
+from friday.agent.loop import run_agent
+from friday.config import AgentSettings, Settings, load_settings
 from friday.llm import LLMError, LLMProvider, OpenAICompatibleProvider
 from friday.llm.base import Message
 from friday.logging import log_event
+from friday.tools.starter import starter_tools
 
 app = typer.Typer(help="FRIDAY personal assistant")
 
 
-def make_provider(settings: Settings) -> LLMProvider:
+def make_provider(settings: Settings) -> OpenAICompatibleProvider:
     provider = settings.selected_provider()
     if settings.provider == "groq" and not provider.api_key:
         raise LLMError(f"Missing {provider.api_key_env}; add it to your local .env file.")
@@ -69,6 +74,50 @@ def repl() -> None:
     except (OSError, ValueError, LLMError) as exc:
         typer.echo(f"FRIDAY: {exc}", err=True)
         raise typer.Exit(code=1) from exc
+
+
+def agent_config(settings: Settings) -> AgentSettings:
+    if settings.agent is None:
+        raise ValueError("Add an agent section to the selected configuration.")
+    return settings.agent
+
+
+def confirm_tool(name: str, arguments: str) -> bool:
+    try:
+        return typer.confirm(f"Allow {name} with arguments {json.dumps(arguments)}?", default=False)
+    except typer.Abort:
+        return False
+
+
+@app.command()
+def agent(text: str) -> None:
+    """Complete one request with workspace tools and approval prompts."""
+    try:
+        settings = load_settings()
+        config = agent_config(settings)
+        run = run_agent(text, make_provider(settings), starter_tools(config.workspaces),
+                        config, confirm_tool)
+        typer.echo(run.answer)
+        if not run.completed:
+            raise typer.Exit(1)
+    except (OSError, ValueError, sqlite3.Error, LLMError) as exc:
+        typer.echo(f"FRIDAY: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+@app.command("eval")
+def eval_command(live: bool = False) -> None:
+    """Evaluate the agent in temporary workspaces, optionally with the configured model."""
+    try:
+        settings = load_settings()
+        reports, passed = evaluate(agent_config(settings), make_provider(settings) if live else None)
+        for line in reports:
+            typer.echo(line)
+        if not passed:
+            raise typer.Exit(1)
+    except (OSError, ValueError, sqlite3.Error, LLMError) as exc:
+        typer.echo(f"FRIDAY: {exc}", err=True)
+        raise typer.Exit(1) from exc
 
 
 if __name__ == "__main__":

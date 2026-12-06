@@ -13,3 +13,18 @@ FRIDAY is a personal assistant designed around a central orchestrator, specializ
 Groq and Ollama use the same OpenAI-compatible chat interface. Set `provider: groq` or `provider: ollama` in `config.yaml` to switch. Ollama defaults to `http://localhost:11434/v1` and does not require a secret in a standard local setup.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the initial design and [docs/PROGRESS.md](docs/PROGRESS.md) for milestone status.
+
+## Workspace agent
+
+Run `uv run friday agent "List the files in my workspace"` for a tool-enabled request.
+The agent can check local time, list directories, and read, write or delete individual files.
+By default file operations use `work/`, and writes and deletes prompt for approval.
+Configure allowed folders, permissions, budgets and the SQLite audit destination in
+the `agent` section of `config.yaml`. Agent paths are relative to the configuration file.
+The audit database records tool arguments, including requested file contents, and result
+summaries. Keep it outside the tool workspaces.
+
+Run `uv run friday eval` for the ten scripted scenarios or `uv run friday eval --live`
+to measure the selected provider. Both use temporary workspaces, fixture files and scripted
+approval decisions. The runner checks tool calls, audit records, final answers and file state,
+reports steps and latency per case, and exits with an error if any case fails.

@@ -13,3 +13,15 @@ request:
   retries: 2
 logging:
   path: logs/friday.jsonl
+agent:
+  workspaces: [work]
+  audit_db: logs/tool-audit.sqlite3
+  eval_cases: evals/milestone1.yaml
+  permissions:
+    READ: allow
+    WRITE: ask
+    DESTRUCTIVE: ask
+    NEVER: deny
+  max_steps: 16
+  max_failures: 3
+  token_budget: 32000

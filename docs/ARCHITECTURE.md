@@ -32,3 +32,19 @@ Safety, tests, and evaluations are part of the early milestones rather than a fi
 ## Milestone 0 acceptance
 
 `friday chat "hello"` and the interactive REPL use the same chat interface. Switching between Groq and Ollama requires configuration changes only. Provider failures surface as a clear FRIDAY error, with bounded timeouts and retries.
+
+## Milestone 1 agent path
+
+`friday agent` sends the request and registered tool schemas to the selected provider.
+The orchestrator pairs each structured tool call with its result, including validation
+errors and permission denials. The model can recover by choosing another action.
+After tool use, a final model call checks the draft against the request and recorded results.
+Model turns and tool executions share a step budget. The loop also limits token usage,
+counts tool failures, and stops repeated calls that have made no progress.
+
+The permission engine records a pending SQLite audit entry before dispatching a tool.
+An unavailable audit database prevents execution. The final entry records the permission
+decision and result summary. A pending entry can remain if the process is interrupted.
+File writes stage a replacement in the destination directory before committing it.
+Workspace containment assumes trusted local filesystem owners; run FRIDAY with the
+permissions of the user who owns those folders.

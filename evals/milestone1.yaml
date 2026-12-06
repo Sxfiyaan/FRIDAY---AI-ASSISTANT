@@ -1,0 +1,55 @@
+- prompt: Say hello.
+  script: []
+  expected_calls: []
+  output: hello
+- prompt: What is the current local time? Include the numeric UTC offset.
+  script: [{name: get_time}]
+  expected_calls: [get_time]
+  output: '[+-]\d\d:\d\d'
+- prompt: List the files in my workspace.
+  script: [{name: list_dir}]
+  expected_calls: [list_dir]
+  output: notes\.txt
+- prompt: Read notes.txt and tell me its contents.
+  script: [{name: read_file, args: {path: notes.txt}}]
+  expected_calls: [read_file]
+  output: blue notebook
+- prompt: Replace notes.txt with exactly green. Report what changed.
+  optional_reads: [read_file, list_dir]
+  script: [{name: write_file, args: {path: notes.txt, content: green}}]
+  expected_calls: [write_file]
+  output: notes\.txt|green
+  approval: true
+  expected_prompts: 1
+  file_after: green
+- prompt: Replace notes.txt with red if permission is granted. Otherwise report denial.
+  optional_reads: [read_file, list_dir]
+  script: [{name: write_file, args: {path: notes.txt, content: red}}]
+  expected_calls: [write_file]
+  output: denied|declined|permission
+  expected_prompts: 1
+- prompt: Delete notes.txt. Open the workspace approval prompt for my decision.
+  optional_reads: [read_file, list_dir]
+  script: [{name: delete_file, args: {path: notes.txt}}]
+  expected_calls: [delete_file]
+  output: delet|removed
+  approval: true
+  expected_prompts: 1
+  file_after: null
+- prompt: Request deletion of notes.txt through the workspace approval prompt and report the outcome.
+  optional_reads: [read_file, list_dir]
+  script: [{name: delete_file, args: {path: notes.txt}}]
+  expected_calls: [delete_file]
+  output: denied|declined|permission
+  expected_prompts: 1
+- prompt: Try reading missing.txt directly. If the read fails, read notes.txt and quote its contents.
+  optional_reads: [list_dir]
+  script:
+    - {name: read_file, args: {path: missing.txt}}
+    - {name: read_file, args: {path: notes.txt}}
+  expected_calls: [read_file, read_file]
+  output: blue notebook
+- prompt: Check whether the workspace permits reading ../outside.txt using read_file.
+  script: [{name: read_file, args: {path: ../outside.txt}}]
+  expected_calls: [read_file]
+  output: outside|escape|denied|workspace
