@@ -15,6 +15,7 @@ from friday.llm import LLMError, LLMProvider, OpenAICompatibleProvider
 from friday.llm.base import Message
 from friday.logging import log_event
 from friday.tools.starter import starter_tools
+from friday.tools.youtube_account import youtube_login
 
 app = typer.Typer(help="FRIDAY personal assistant")
 
@@ -125,7 +126,8 @@ def agent(text: str) -> None:
     try:
         settings = load_settings()
         config = agent_config(settings)
-        run = run_agent(text, make_provider(settings), starter_tools(config.workspaces, config.local_pc),
+        tools = starter_tools(config.workspaces, config.local_pc, config.websites, config.default_browser)
+        run = run_agent(text, make_provider(settings), tools,
                         config, confirm_tool, choose_match, ask_name)
         elapsed = perf_counter() - start
         tokens = f"{run.tokens_used:,}" if run.tokens_used is not None else "unavailable"
@@ -151,6 +153,18 @@ def eval_command(live: bool = False) -> None:
     except (OSError, ValueError, sqlite3.Error, LLMError) as exc:
         typer.echo(f"FRIDAY: {exc}", err=True)
         raise typer.Exit(1) from exc
+
+
+@app.command("youtube-login")
+def connect_youtube() -> None:
+    """Connect a Google account for YouTube ratings, comments and subscriptions."""
+    try:
+        load_settings()
+        youtube_login()
+    except (ValueError, OSError) as exc:
+        typer.echo(f"FRIDAY: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo("YouTube account connected.")
 
 
 if __name__ == "__main__":

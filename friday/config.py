@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from friday.safety.policy import Decision
+from friday.tools.browser import Browser
 from friday.tools.registry import Risk
 
 
@@ -30,6 +31,8 @@ class LoggingSettings(BaseModel):
 
 class AgentSettings(BaseModel):
     local_pc: bool = False
+    websites: dict[str, str] = Field(default_factory=dict)
+    default_browser: Browser | None = None
     workspaces: list[Path] = Field(min_length=1)
     audit_db: Path
     eval_cases: Path

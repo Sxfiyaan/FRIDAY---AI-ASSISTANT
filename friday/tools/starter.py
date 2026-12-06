@@ -5,8 +5,10 @@ from tempfile import TemporaryDirectory
 
 from pydantic import Field
 
+from friday.tools.browser import Browser, register_browser_tools
 from friday.tools.pc import pc_locations, register_pc_tools
 from friday.tools.registry import Arguments, Registry, Risk
+from friday.tools.youtube_account import register_account_tools
 
 
 class FileArgs(Arguments):
@@ -21,7 +23,9 @@ class WriteArgs(FileArgs):
     content: str = Field(max_length=64_000)
 
 
-def starter_tools(allowed: list[Path], local_pc: bool = False) -> Registry:
+def starter_tools(allowed: list[Path], local_pc: bool = False,
+                  websites: dict[str, str] | None = None,
+                  default_browser: Browser | None = None) -> Registry:
     roots = [p.resolve(strict=True) for p in allowed]
     if not roots or not all(p.is_dir() for p in roots):
         raise ValueError("Configure at least one existing workspace directory.")
@@ -51,6 +55,9 @@ def starter_tools(allowed: list[Path], local_pc: bool = False) -> Registry:
 
     if local_pc and os.name == "nt":
         register_pc_tools(tools, drives, aliases, resolve)
+        if websites is not None:
+            register_browser_tools(tools, websites, default_browser)
+            register_account_tools(tools)
 
         @tools.register(FileArgs, Risk.WRITE)
         def open_folder(args: FileArgs) -> str:

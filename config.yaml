@@ -15,6 +15,12 @@ logging:
   path: logs/friday.jsonl
 agent:
   local_pc: true
+  default_browser: brave
+  websites:
+    tradingview: https://www.tradingview.com/
+    swiggy: https://www.swiggy.com/
+    amazon: https://www.amazon.in/
+    youtube: https://www.youtube.com/
   workspaces: [work]
   audit_db: logs/tool-audit.sqlite3
   eval_cases: evals/milestone1.yaml
@@ -28,6 +34,10 @@ agent:
     open_file: ask
     open_folder: allow
     open_app: allow
+    open_website: allow
+    navigate_browser: allow
+    play_youtube: allow
+    open_youtube_page: allow
   max_steps: 16
   max_failures: 3
   token_budget: 32000

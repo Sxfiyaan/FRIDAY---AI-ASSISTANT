@@ -60,6 +60,20 @@ def run_agent(
                     "folder": {"find_app", "open_app", "open_file"}}[kind]
         tools = Registry({name: tool for name, tool in tools.items() if name not in excluded})
     definitions = [tool.definition for tool in tools.values()]
+    if "open_website" in tools:
+        messages[0]["content"] = (
+            f"{messages[0]['content']} Use open_website for URLs and named websites "
+            f"({', '.join(config.websites)}). Pass the configured name as written. "
+            f"Default browser is {config.default_browser or 'the Windows default'}; omit the "
+            "browser argument unless the user chooses another. "
+            "For YouTube song or video requests use play_youtube directly with the title. "
+            "Use open_youtube_page for playlists, watch history and viewing comments. "
+            "Use navigate_browser for browser back, forward and refresh. For account actions "
+            "use the dedicated YouTube tools with IDs from the user's link or a tool result. "
+            "For 'this video' use current_youtube_video. Ask for the link or handle if unclear. "
+            "A browser launch or playback request confirms dispatch only. Only post "
+            "comment text supplied by the user. Never retry a post whose outcome is uncertain."
+        )
     if kind:
         messages[0]["content"] = (
             f"{messages[0]['content']} The requested type is {kind}. For a named lookup use "
