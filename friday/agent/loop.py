@@ -88,7 +88,8 @@ def run_agent(
             if signature in seen:
                 return Run("Stopped: repeated tool call without progress.", steps, calls, False)
             seen.add(signature)
-            ok, result = execute(tools, config.permissions, config.audit_db, name, raw, confirm)
+            ok, result = execute(tools, config.permissions, config.audit_db, name, raw, confirm,
+                                 config.tool_permissions)
             calls.append(name)
             steps += 1
             messages.append(

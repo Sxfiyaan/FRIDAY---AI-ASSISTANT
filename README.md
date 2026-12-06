@@ -21,7 +21,10 @@ The agent can check local time, list directories, and read, write or delete indi
 On Windows, `agent.local_pc: true` enables local drive access with your Windows account's
 permissions. Use names such as `Downloads/hello.txt` or `Desktop` for known folders,
 or ask the agent to find files, folders and Start menu apps by name. Plain relative
-paths still use `work/`. The CLI prompts before each read, search, write, delete or app launch.
+paths still use `work/`. Searching, listing folders, opening folders in Explorer and
+launching registered apps run immediately. Opening or reading individual files, writing
+files and deleting files prompt for approval. The `agent.tool_permissions` settings
+control individual tools within the allowed risk levels.
 Set `local_pc: false` to restrict tools to the configured workspaces.
 Configure allowed folders, permissions, budgets and the SQLite audit destination in
 the `agent` section of `config.yaml`. Agent paths are relative to the configuration file.

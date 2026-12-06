@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.config import load_settings
 from friday.safety.policy import execute
 from friday.tools.registry import Risk
 from friday.tools.starter import starter_tools
@@ -88,3 +89,39 @@ def test_denied_pc_read_returns_no_file_data(
         lambda *_: False,
     )
     assert not ok and result == "Permission denied"
+
+
+def test_configured_open_permissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("friday.tools.starter.pc_locations", lambda: ([tmp_path], {}))
+    monkeypatch.setattr("friday.tools.pc.installed_apps",
+                        lambda: [{"Name": "Brave", "AppID": "Brave"}])
+    launches: list[tuple[str, ...]] = []
+    monkeypatch.setattr(os, "startfile", lambda *args: launches.append(args))
+    tools = starter_tools([tmp_path], True)
+    config = load_settings().agent
+    assert config is not None
+    target = tmp_path / "hello.txt"
+    target.touch()
+    prompts: list[str] = []
+
+    def run(name: str, args: dict[str, str], approve: bool = False) -> bool:
+        def confirm(tool: str, raw: str) -> bool:
+            prompts.append(tool)
+            return approve
+
+        return execute(tools, config.permissions, tmp_path / "audit", name, json.dumps(args),
+                       confirm, config.tool_permissions)[0]
+
+    assert run("find_app", {"name": "Brave"}) and run("open_app", {"name": "Brave"})
+    assert run("list_dir", {"path": "."}) and run("open_folder", {"path": "."})
+    assert not run("open_folder", {"path": target.name})
+    assert prompts == []
+    assert launches == [(r"shell:AppsFolder\Brave",), (str(tmp_path), "explore")]
+    assert not run("open_file", {"path": target.name})
+    assert not run("read_file", {"path": target.name})
+    assert not run("write_file", {"path": target.name, "content": "change"})
+    assert not run("delete_file", {"path": target.name})
+    assert len(launches) == 2 and target.read_text() == ""
+    assert run("open_file", {"path": target.name}, approve=True)
+    assert launches[-1] == (str(target),)
+    assert prompts == ["open_file", "read_file", "write_file", "delete_file", "open_file"]

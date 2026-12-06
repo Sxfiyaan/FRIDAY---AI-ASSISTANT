@@ -34,6 +34,7 @@ class AgentSettings(BaseModel):
     audit_db: Path
     eval_cases: Path
     permissions: dict[Risk, Decision]
+    tool_permissions: dict[str, Decision] = Field(default_factory=dict)
     max_steps: int = Field(default=16, ge=1)
     max_failures: int = Field(default=3, ge=1)
     token_budget: int = Field(default=32000, ge=1)

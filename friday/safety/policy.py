@@ -18,9 +18,12 @@ def execute(
     name: str,
     arguments: str,
     confirm: Confirm,
+    tool_permissions: dict[str, Decision] | None = None,
 ) -> tuple[bool, str]:
     tool = registry.get(name)
     decision = rules.get(tool.risk, "deny") if tool and tool.risk != Risk.NEVER else "deny"
+    if decision != "deny" and tool_permissions:
+        decision = tool_permissions.get(name, decision)
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS calls (

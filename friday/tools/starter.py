@@ -52,6 +52,24 @@ def starter_tools(allowed: list[Path], local_pc: bool = False) -> Registry:
     if local_pc and os.name == "nt":
         register_pc_tools(tools, drives, aliases, resolve)
 
+        @tools.register(FileArgs, Risk.WRITE)
+        def open_folder(args: FileArgs) -> str:
+            """Display an existing local folder in Windows File Explorer."""
+            path = resolve(args.path)
+            if not path.is_dir():
+                raise ValueError("Expected an existing folder")
+            os.startfile(str(path), "explore")
+            return f"Requested opening of folder {path}"
+
+        @tools.register(FileArgs, Risk.WRITE)
+        def open_file(args: FileArgs) -> str:
+            """Open an existing file in its Windows default application after permission review."""
+            path = resolve(args.path)
+            if not path.is_file():
+                raise ValueError("Expected an existing file")
+            os.startfile(str(path))
+            return f"Requested opening of file {path}"
+
     @tools.register(Arguments, Risk.READ)
     def get_time(args: Arguments) -> str:
         """Return the current local time including UTC offset."""
