@@ -15,8 +15,10 @@ def test_search_orders_exact_spacing_and_typo(tmp_path: Path) -> None:
     for name in ("sufiPDF", "sufi PDF", "suifPDF", "unrelated"):
         (tmp_path / name).mkdir()
     (tmp_path / "sufiPDF.txt").touch()
+    assert matching_paths("sufiPDF", [tmp_path], "folder") == str(tmp_path / "sufiPDF")
+    (tmp_path / "sufiPDF").rmdir()
     assert matching_paths("sufiPDF", [tmp_path], "folder").splitlines() == [
-        str(tmp_path / name) for name in ("sufiPDF", "sufi PDF", "suifPDF")
+        str(tmp_path / name) for name in ("sufi PDF", "suifPDF")
     ]
     assert matching_paths("unknown", [tmp_path]) == "No matches in searched folders."
 

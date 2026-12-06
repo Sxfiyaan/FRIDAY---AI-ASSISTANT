@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Literal
 
 from pydantic import Field
@@ -94,7 +95,8 @@ def one_typo(left: str, right: str) -> bool:
     return True
 
 
-def matching_paths(name: str, roots: list[Path], kind: str = "either") -> str:
+def matching_paths(name: str, roots: list[Path], kind: str = "either",
+                   *, drive_search: bool = False) -> str:
     literal = name.strip().casefold()
     query = "".join(literal.split())
     if not query or "/" in query or "\\" in query:
@@ -104,6 +106,7 @@ def matching_paths(name: str, roots: list[Path], kind: str = "either") -> str:
     matches: list[str] = []
     typos: list[str] = []
     skipped = 0
+    temp = Path(gettempdir()).resolve() if drive_search else None
 
     def inaccessible(error: OSError) -> None:
         nonlocal skipped
@@ -112,6 +115,8 @@ def matching_paths(name: str, roots: list[Path], kind: str = "either") -> str:
     for root in roots:
         for current, dirs, files in os.walk(root, onerror=inaccessible):
             directory = Path(current)
+            if directory == temp:
+                dirs[:] = [child for child in dirs if not child.casefold().startswith("pytest-of-")]
             entries = dirs if kind == "folder" else files if kind == "file" else chain(dirs, files)
             for entry in entries:
                 compact = "".join(entry.casefold().split())
@@ -139,7 +144,7 @@ def matching_paths(name: str, roots: list[Path], kind: str = "either") -> str:
                 except OSError as error:
                     inaccessible(error)
                     dirs.remove(child)
-    ranked = exact + spacing + matches + typos
+    ranked = exact or spacing + matches + typos
     result = "\n".join(ranked[:50]) or "No matches in searched folders."
     if len(ranked) > 50:
         result += "\nFirst 50 matches. Narrow the name or folder."
@@ -166,14 +171,25 @@ def register_pc_tools(
     def find_path(args: SearchArgs) -> str:
         """Find existing files and folders by name on local drives. Use a known folder to narrow search."""
         roots = [resolve_path(args.folder)] if args.folder else drives
-        return matching_paths(args.name, roots, args.kind)
+        return matching_paths(args.name, roots, args.kind, drive_search=args.folder is None)
 
     @tools.register(AppArgs, Risk.READ)
     def find_app(args: AppArgs) -> str:
         """Find registered Windows Start menu apps by display name. Use an exact name to launch."""
-        matches = [
-            app for app in installed_apps() if args.name.casefold() in app["Name"].casefold()
-        ]
+        name = args.name.strip().casefold()
+        if not name:
+            raise ValueError("Supply an application name.")
+        query = "".join(name.split())
+        apps = installed_apps()
+        exact = [app for app in apps if name in (app["Name"].casefold(), app["AppID"].casefold())]
+        if exact:
+            return json.dumps(exact, ensure_ascii=False)
+        matches = []
+        for app in apps:
+            words = app["Name"].casefold().split()
+            compact = "".join(words)
+            if query in compact or any(one_typo(query, part) for part in [compact, *words]):
+                matches.append(app)
         return json.dumps(matches, ensure_ascii=False)
 
     @tools.register(AppArgs, Risk.WRITE)

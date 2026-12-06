@@ -17,9 +17,9 @@ def test_folder_search_ignores_spacing(tmp_path: Path) -> None:
 
     for name in ("sufi PDF", "sufiPDF"):
         (tmp_path / name).mkdir()
-    assert set(matching_paths("sufiPDF", [tmp_path]).splitlines()) == {
-        str(tmp_path / name) for name in ("sufi PDF", "sufiPDF")
-    }
+    assert matching_paths("sufiPDF", [tmp_path]) == str(tmp_path / "sufiPDF")
+    (tmp_path / "sufiPDF").rmdir()
+    assert matching_paths("sufiPDF", [tmp_path]) == str(tmp_path / "sufi PDF")
 
 
 def test_pc_folder_alias_and_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,7 +7,6 @@ from pathlib import Path
 from friday.config import AgentSettings
 from friday.llm.turn import TurnProvider
 from friday.safety.policy import Confirm, execute
-from friday.tools.pc import SearchArgs
 from friday.tools.registry import Registry
 
 
@@ -19,9 +19,27 @@ class Run:
     tokens_used: int | None = None
 
 
+def search_kind(prompt: str) -> str | None:
+    """Constrain a single desktop lookup when the user names the target type."""
+    text = re.sub(r"\"[^\"]*\"|'[^']*'", " ", prompt.casefold())
+    if not re.search(r"\b(find|search|locate|open|launch|look for)\b", text):
+        return None
+    text = re.sub(r"\bfile explorer\b", "app", text)
+    types = {"folders": "folder", "folder": "folder", "directory": "folder",
+             "directories": "folder", "files": "file", "file": "file",
+             "application": "app", "applications": "app", "apps": "app", "app": "app"}
+    # Ignore location qualifiers while preserving separate targets in compound requests.
+    kinds: set[str] = set()
+    for clause in re.split(r"\b(?:and|then|also)\b", text):
+        target = re.split(r"\b(?:in|inside|under|within)\b", clause, maxsplit=1)[0]
+        kinds.update(types[word] for word in re.findall(r"\b\w+\b", target) if word in types)
+    return kinds.pop() if len(kinds) == 1 else None
+
+
 def run_agent(
     prompt: str, provider: TurnProvider, tools: Registry, config: AgentSettings, confirm: Confirm,
-    choose_match: Callable[[str, list[Path]], Path | None] | None = None,
+    choose_match: Callable[[str, list[str]], str | None] | None = None,
+    ask_name: Callable[[str, str], str] | None = None,
 ) -> Run:
     messages: list[dict[str, object]] = [
         {
@@ -35,7 +53,18 @@ def run_agent(
         },
         {"role": "user", "content": prompt},
     ]
+    kind = search_kind(prompt) if "find_path" in tools else None
+    if kind:
+        excluded = {"app": {"find_path", "open_folder", "open_file", "list_dir"},
+                    "file": {"find_app", "open_app", "open_folder"},
+                    "folder": {"find_app", "open_app", "open_file"}}[kind]
+        tools = Registry({name: tool for name, tool in tools.items() if name not in excluded})
     definitions = [tool.definition for tool in tools.values()]
+    if kind:
+        messages[0]["content"] = (
+            f"{messages[0]['content']} The requested type is {kind}. For a named lookup use "
+            f"{'find_app' if kind == 'app' else 'find_path'} with the user's original spelling."
+        )
     if "find_path" in tools:
         messages[0]["content"] = (
             f"{messages[0]['content']} Use known folder names directly, e.g. Downloads/name.txt. "
@@ -97,7 +126,11 @@ def run_agent(
                 return finish("Stopped: step budget exhausted.")
             name, raw = call.function.name, call.function.arguments
             try:
-                canonical = json.dumps(json.loads(raw), sort_keys=True)
+                arguments = json.loads(raw)
+                if name == "find_path" and kind in {"file", "folder"} and isinstance(arguments, dict):
+                    arguments["kind"] = kind
+                    raw = json.dumps(arguments)
+                canonical = json.dumps(arguments, sort_keys=True)
             except ValueError:
                 canonical = raw
             signature = (name, canonical)
@@ -108,18 +141,30 @@ def run_agent(
                                  config.tool_permissions)
             calls.append(name)
             steps += 1
-            if ok and name == "find_path" and choose_match is not None:
-                search = SearchArgs.model_validate_json(raw)
-                paths = [Path(line) for line in result.splitlines() if Path(line).is_absolute()]
-                exact = any(p.name.casefold() == search.name.strip().casefold() for p in paths)
-                if paths and not exact:
+            replacement = ""
+            while ok and name in {"find_path", "find_app"} and choose_match is not None:
+                requested = arguments["name"].strip()
+                if name == "find_app":
+                    apps = json.loads(result)
+                    choices = {f"{a['Name']} ({a['AppID']})": a["AppID"] for a in apps}
+                    exact = any(requested.casefold() in (a["Name"].casefold(), a["AppID"].casefold())
+                                for a in apps)
+                    target_type = "app"
+                else:
+                    choices = {p: p for p in result.splitlines() if Path(p).is_absolute()}
+                    exact = any(Path(p).name.casefold() == requested.casefold() for p in choices)
+                    target_type = arguments.get("kind", "either")
+                if choices and not exact:
                     if steps >= config.max_steps:
                         return finish("Stopped: step budget exhausted.")
-                    chosen = choose_match(search.name, paths)
-                    if chosen is None or chosen not in paths:
+                    chosen = choose_match(requested, list(choices))
+                    if chosen is None or chosen not in choices:
                         return finish("No item opened. You declined the suggested matches.", True)
-                    opener = "open_folder" if chosen.is_dir() else "open_file"
-                    args = json.dumps({"path": str(chosen)})
+                    if name == "find_app":
+                        opener, args = "open_app", json.dumps({"name": choices[chosen]})
+                    else:
+                        opener = "open_folder" if Path(chosen).is_dir() else "open_file"
+                        args = json.dumps({"path": chosen})
                     # The selection explicitly approves opening this particular path.
                     ok, result = execute(tools, config.permissions, config.audit_db, opener, args,
                                          lambda *_: True,
@@ -127,6 +172,21 @@ def run_agent(
                     calls.append(opener)
                     steps += 1
                     result = f"User selected {chosen}. {opener}: {result}"
+                    break
+                if choices or ask_name is None:
+                    break
+                if steps >= config.max_steps:
+                    return finish("Stopped: step budget exhausted.")
+                replacement = ask_name(requested, target_type).strip()
+                if not replacement:
+                    return finish("Search stopped. No item opened.", True)
+                arguments["name"] = replacement
+                ok, result = execute(tools, config.permissions, config.audit_db, name,
+                                     json.dumps(arguments), confirm, config.tool_permissions)
+                calls.append(name)
+                steps += 1
+            if replacement:
+                result = f"User changed the search name to {replacement!r}.\n{result}"
             messages.append(
                 {
                     "role": "tool",

@@ -25,6 +25,11 @@ paths still use `work/`. Searching, listing folders, opening folders in Explorer
 launching registered apps run immediately. Opening or reading individual files, writing
 files and deleting files prompt for approval. The `agent.tool_permissions` settings
 control individual tools within the allowed risk levels.
+
+For a named lookup, specify a file, folder or app. Exact names take priority.
+If only similar names exist, the CLI offers matches of the requested type. If none
+match, enter another name to retry or press Enter to stop. Whole-drive searches
+skip pytest's temporary test folders. You can still search those folders explicitly.
 Set `local_pc: false` to restrict tools to the configured workspaces.
 Configure allowed folders, permissions, budgets and the SQLite audit destination in
 the `agent` section of `config.yaml`. Agent paths are relative to the configuration file.

@@ -3,7 +3,6 @@
 import json
 import sqlite3
 from collections.abc import Iterator
-from pathlib import Path
 from time import perf_counter
 from typing import cast
 
@@ -91,11 +90,12 @@ def confirm_tool(name: str, arguments: str) -> bool:
         return False
 
 
-def choose_match(name: str, paths: list[Path]) -> Path | None:
+def choose_match(name: str, paths: list[str]) -> str | None:
     typer.echo(f"No exact match for {name!r} in the folders searched.")
     try:
         if len(paths) == 1:
-            if typer.confirm(f"Open the similar match \"{paths[0]}\"?", default=False):
+            typer.echo(f'Similar match: "{paths[0]}"')
+            if typer.confirm("Is this the one you meant? Open it now?", default=False):
                 return paths[0]
             return None
         for index, path in enumerate(paths, 1):
@@ -109,6 +109,15 @@ def choose_match(name: str, paths: list[Path]) -> Path | None:
         return None
 
 
+def ask_name(name: str, kind: str) -> str:
+    label = "file or folder" if kind == "either" else kind
+    typer.echo(f"No exact or similar {label} found for {name!r} in this search.")
+    try:
+        return typer.prompt("Enter another name, or press Enter to stop", default="", show_default=False)
+    except typer.Abort:
+        return ""
+
+
 @app.command()
 def agent(text: str) -> None:
     """Complete one request with workspace tools and approval prompts."""
@@ -117,7 +126,7 @@ def agent(text: str) -> None:
         settings = load_settings()
         config = agent_config(settings)
         run = run_agent(text, make_provider(settings), starter_tools(config.workspaces, config.local_pc),
-                        config, confirm_tool, choose_match)
+                        config, confirm_tool, choose_match, ask_name)
         elapsed = perf_counter() - start
         tokens = f"{run.tokens_used:,}" if run.tokens_used is not None else "unavailable"
         typer.echo(run.answer)
