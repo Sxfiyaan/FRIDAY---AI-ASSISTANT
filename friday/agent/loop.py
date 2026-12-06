@@ -1,9 +1,12 @@
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from friday.config import AgentSettings
 from friday.llm.turn import TurnProvider
 from friday.safety.policy import Confirm, execute
+from friday.tools.pc import SearchArgs
 from friday.tools.registry import Registry
 
 
@@ -17,7 +20,8 @@ class Run:
 
 
 def run_agent(
-    prompt: str, provider: TurnProvider, tools: Registry, config: AgentSettings, confirm: Confirm
+    prompt: str, provider: TurnProvider, tools: Registry, config: AgentSettings, confirm: Confirm,
+    choose_match: Callable[[str, list[Path]], Path | None] | None = None,
 ) -> Run:
     messages: list[dict[str, object]] = [
         {
@@ -35,7 +39,10 @@ def run_agent(
     if "find_path" in tools:
         messages[0]["content"] = (
             f"{messages[0]['content']} Use known folder names directly, e.g. Downloads/name.txt. "
-            "For an existing file or folder with an unknown location, use find_path. "
+            "For an existing file or folder with an unknown location, use find_path with the "
+            "user's original spelling and kind. For searches and open requests, the CLI offers "
+            "similar matches and reports whether one was opened. Never open it twice. "
+            "If a requested path is missing, search for its name in its parent folder. "
             "Ask which path the user means when multiple matches fit. Use find_app for apps."
         )
     calls: list[str] = []
@@ -101,6 +108,25 @@ def run_agent(
                                  config.tool_permissions)
             calls.append(name)
             steps += 1
+            if ok and name == "find_path" and choose_match is not None:
+                search = SearchArgs.model_validate_json(raw)
+                paths = [Path(line) for line in result.splitlines() if Path(line).is_absolute()]
+                exact = any(p.name.casefold() == search.name.strip().casefold() for p in paths)
+                if paths and not exact:
+                    if steps >= config.max_steps:
+                        return finish("Stopped: step budget exhausted.")
+                    chosen = choose_match(search.name, paths)
+                    if chosen is None or chosen not in paths:
+                        return finish("No item opened. You declined the suggested matches.", True)
+                    opener = "open_folder" if chosen.is_dir() else "open_file"
+                    args = json.dumps({"path": str(chosen)})
+                    # The selection explicitly approves opening this particular path.
+                    ok, result = execute(tools, config.permissions, config.audit_db, opener, args,
+                                         lambda *_: True,
+                                         config.tool_permissions)
+                    calls.append(opener)
+                    steps += 1
+                    result = f"User selected {chosen}. {opener}: {result}"
             messages.append(
                 {
                     "role": "tool",

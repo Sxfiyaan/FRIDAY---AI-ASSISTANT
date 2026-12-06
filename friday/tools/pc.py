@@ -6,7 +6,9 @@ import os
 import stat
 import subprocess
 from collections.abc import Callable
+from itertools import chain
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 
@@ -16,6 +18,7 @@ from friday.tools.registry import Arguments, Registry, Risk
 class SearchArgs(Arguments):
     name: str = Field(min_length=1, description="Part or all of the file or folder name")
     folder: str | None = Field(default=None, description="Optional folder to search within")
+    kind: Literal["file", "folder", "either"] = "either"
 
 
 class AppArgs(Arguments):
@@ -75,11 +78,31 @@ def installed_apps() -> list[dict[str, str]]:
     return json.loads(result.stdout)
 
 
-def matching_paths(name: str, roots: list[Path]) -> str:
-    query = name.strip().casefold()
+def one_typo(left: str, right: str) -> bool:
+    """Recognize one insertion, deletion, substitution or neighboring-letter swap."""
+    if len(left) < 4 or abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) > len(right):
+        left, right = right, left
+    for i, char in enumerate(left):
+        if char == right[i]:
+            continue
+        if len(left) != len(right):
+            return left[i:] == right[i + 1:]
+        return (left[i + 1:] == right[i + 1:] or
+                (left[i:i + 2] == right[i:i + 2][::-1] and left[i + 2:] == right[i + 2:]))
+    return True
+
+
+def matching_paths(name: str, roots: list[Path], kind: str = "either") -> str:
+    literal = name.strip().casefold()
+    query = "".join(literal.split())
     if not query or "/" in query or "\\" in query:
         raise ValueError("Supply a file or folder name and optionally a separate search folder.")
+    exact: list[str] = []
+    spacing: list[str] = []
     matches: list[str] = []
+    typos: list[str] = []
     skipped = 0
 
     def inaccessible(error: OSError) -> None:
@@ -89,11 +112,21 @@ def matching_paths(name: str, roots: list[Path]) -> str:
     for root in roots:
         for current, dirs, files in os.walk(root, onerror=inaccessible):
             directory = Path(current)
-            for entry in (*dirs, *files):
-                if query in entry.casefold():
-                    matches.append(str(directory / entry))
-                    if len(matches) == 50:
-                        return "\n".join([*matches, "First 50 matches. Narrow the name or folder."])
+            entries = dirs if kind == "folder" else files if kind == "file" else chain(dirs, files)
+            for entry in entries:
+                compact = "".join(entry.casefold().split())
+                if entry.casefold() == literal:
+                    group = exact
+                elif query == compact:
+                    group = spacing
+                elif query in compact:
+                    group = matches
+                elif one_typo(query, compact):
+                    group = typos
+                else:
+                    continue
+                if len(group) < 51:
+                    group.append(str(directory / entry))
             for child in dirs.copy():
                 try:
                     info = (directory / child).lstat()
@@ -106,7 +139,10 @@ def matching_paths(name: str, roots: list[Path]) -> str:
                 except OSError as error:
                     inaccessible(error)
                     dirs.remove(child)
-    result = "\n".join(matches) or "No matches in searched folders."
+    ranked = exact + spacing + matches + typos
+    result = "\n".join(ranked[:50]) or "No matches in searched folders."
+    if len(ranked) > 50:
+        result += "\nFirst 50 matches. Narrow the name or folder."
     return f"{result}\nSkipped {skipped} inaccessible locations." if skipped else result
 
 
@@ -130,7 +166,7 @@ def register_pc_tools(
     def find_path(args: SearchArgs) -> str:
         """Find existing files and folders by name on local drives. Use a known folder to narrow search."""
         roots = [resolve_path(args.folder)] if args.folder else drives
-        return matching_paths(args.name, roots)
+        return matching_paths(args.name, roots, args.kind)
 
     @tools.register(AppArgs, Risk.READ)
     def find_app(args: AppArgs) -> str:

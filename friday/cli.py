@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from time import perf_counter
 from typing import cast
 
@@ -90,6 +91,24 @@ def confirm_tool(name: str, arguments: str) -> bool:
         return False
 
 
+def choose_match(name: str, paths: list[Path]) -> Path | None:
+    typer.echo(f"No exact match for {name!r} in the folders searched.")
+    try:
+        if len(paths) == 1:
+            if typer.confirm(f"Open the similar match \"{paths[0]}\"?", default=False):
+                return paths[0]
+            return None
+        for index, path in enumerate(paths, 1):
+            typer.echo(f"{index}. {path}")
+        while True:
+            index = typer.prompt("Which match should I open? Enter a number, or 0 to skip", default=0)
+            if 0 <= index <= len(paths):
+                return paths[index - 1] if index else None
+            typer.echo(f"Choose a number from 0 to {len(paths)}.")
+    except typer.Abort:
+        return None
+
+
 @app.command()
 def agent(text: str) -> None:
     """Complete one request with workspace tools and approval prompts."""
@@ -98,7 +117,7 @@ def agent(text: str) -> None:
         settings = load_settings()
         config = agent_config(settings)
         run = run_agent(text, make_provider(settings), starter_tools(config.workspaces, config.local_pc),
-                        config, confirm_tool)
+                        config, confirm_tool, choose_match)
         elapsed = perf_counter() - start
         tokens = f"{run.tokens_used:,}" if run.tokens_used is not None else "unavailable"
         typer.echo(run.answer)

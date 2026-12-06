@@ -12,6 +12,16 @@ from friday.tools.starter import starter_tools
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows desktop integration")
 
 
+def test_folder_search_ignores_spacing(tmp_path: Path) -> None:
+    from friday.tools.pc import matching_paths
+
+    for name in ("sufi PDF", "sufiPDF"):
+        (tmp_path / name).mkdir()
+    assert set(matching_paths("sufiPDF", [tmp_path]).splitlines()) == {
+        str(tmp_path / name) for name in ("sufi PDF", "sufiPDF")
+    }
+
+
 def test_pc_folder_alias_and_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     work = tmp_path / "project"
     downloads = tmp_path / "redirected"
