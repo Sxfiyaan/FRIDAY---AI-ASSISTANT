@@ -78,7 +78,10 @@ def test_stop_conditions(
     assert not run.completed and reason in run.answer
 
 
-def test_cli_tool_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("report_all", "expected"), [(True, "300"), (False, "unavailable")])
+def test_cli_tool_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_all: bool, expected: str
+) -> None:
     workspace = tmp_path / "work"
     workspace.mkdir()
     settings = load_settings()
@@ -87,6 +90,8 @@ def test_cli_tool_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     settings.agent.audit_db = tmp_path / "audit"
     settings.selected_provider().api_key = "offline-test"
     monkeypatch.setattr("friday.cli.load_settings", lambda: settings)
+    clock = iter([10.0, 12.0])
+    monkeypatch.setattr("friday.cli.perf_counter", lambda: next(clock))
     requests: list[dict[str, Any]] = []
     turns = iter(
         [
@@ -103,7 +108,7 @@ def test_cli_tool_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             request=httpx.Request("POST", url),
             json={
                 "choices": [{"message": next(turns).model_dump(exclude_none=True)}],
-                "usage": {"total_tokens": 100},
+                "usage": {"total_tokens": 100} if report_all or len(requests) != 2 else {},
             },
         )
 
@@ -111,6 +116,7 @@ def test_cli_tool_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     result = CliRunner().invoke(app, ["agent", "write demo"], input="y\n")
     assert result.exit_code == 0, result.output
     assert "Allow write_file" in result.output and "finished" in result.output
+    assert result.output.rstrip().endswith(f"finished\n\nTime taken: 2.00 s | Tokens used: {expected}")
     assert (workspace / "demo").read_text() == "ok"
     assert requests[0]["tools"] and "tools" not in requests[-1]
     assert requests[1]["messages"][-1]["role"] == "tool"

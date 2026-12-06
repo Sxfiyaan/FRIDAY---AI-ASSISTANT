@@ -13,6 +13,7 @@ class Run:
     steps: int
     calls: list[str]
     completed: bool
+    tokens_used: int | None = None
 
 
 def run_agent(
@@ -41,6 +42,12 @@ def run_agent(
     seen: set[tuple[str, str]] = set()
     steps = failures = 0
     remaining = config.token_budget
+    usage_reported = True
+
+    def finish(answer: str, completed: bool = False) -> Run:
+        tokens = config.token_budget - remaining if usage_reported else None
+        return Run(answer, steps, calls, completed, tokens)
+
     verifying = False
     while steps < config.max_steps:
         available = [] if verifying else definitions
@@ -48,17 +55,19 @@ def run_agent(
         input_size = len(json.dumps([messages, available], ensure_ascii=False).encode())
         allowance = remaining - input_size
         if allowance < 1:
-            return Run("Stopped: token budget exhausted.", steps, calls, False)
+            return finish("Stopped: token budget exhausted.")
         turn, usage = provider.turn(messages, available, min(2048, allowance))
         steps += 1
+        if usage <= 0:
+            usage_reported = False
         remaining -= usage if usage > 0 else input_size + len(turn.model_dump_json().encode())
         if remaining < 0:
-            return Run("Stopped: token budget exhausted.", steps, calls, False)
+            return finish("Stopped: token budget exhausted.")
         if not turn.tool_calls:
             if not turn.content or not turn.content.strip():
-                return Run("Stopped: provider returned an empty answer.", steps, calls, False)
+                return finish("Stopped: provider returned an empty answer.")
             if verifying or not calls:
-                return Run(turn.content, steps, calls, True)
+                return finish(turn.content, completed=True)
             messages.extend(
                 [
                     {"role": "assistant", "content": turn.content},
@@ -74,11 +83,11 @@ def run_agent(
             verifying = True
             continue
         if verifying:
-            return Run("Stopped: unexpected tool call during verification.", steps, calls, False)
+            return finish("Stopped: unexpected tool call during verification.")
         messages.append(turn.model_dump(exclude_none=True))
         for call in turn.tool_calls:
             if steps >= config.max_steps:
-                return Run("Stopped: step budget exhausted.", steps, calls, False)
+                return finish("Stopped: step budget exhausted.")
             name, raw = call.function.name, call.function.arguments
             try:
                 canonical = json.dumps(json.loads(raw), sort_keys=True)
@@ -86,7 +95,7 @@ def run_agent(
                 canonical = raw
             signature = (name, canonical)
             if signature in seen:
-                return Run("Stopped: repeated tool call without progress.", steps, calls, False)
+                return finish("Stopped: repeated tool call without progress.")
             seen.add(signature)
             ok, result = execute(tools, config.permissions, config.audit_db, name, raw, confirm,
                                  config.tool_permissions)
@@ -102,10 +111,8 @@ def run_agent(
             if not ok:
                 failures += 1
                 if failures >= config.max_failures:
-                    return Run(
-                        f"Stopped after {failures} tool failures: {result}", steps, calls, False
-                    )
+                    return finish(f"Stopped after {failures} tool failures: {result}")
             elif tools[name].risk.value in {"WRITE", "DESTRUCTIVE"}:
                 # A mutation can make an earlier read meaningful again.
                 seen = {signature}
-    return Run("Stopped: step budget exhausted.", steps, calls, False)
+    return finish("Stopped: step budget exhausted.")

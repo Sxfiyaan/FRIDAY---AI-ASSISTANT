@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
+from time import perf_counter
 from typing import cast
 
 import typer
@@ -92,12 +93,16 @@ def confirm_tool(name: str, arguments: str) -> bool:
 @app.command()
 def agent(text: str) -> None:
     """Complete one request with workspace tools and approval prompts."""
+    start = perf_counter()
     try:
         settings = load_settings()
         config = agent_config(settings)
         run = run_agent(text, make_provider(settings), starter_tools(config.workspaces, config.local_pc),
                         config, confirm_tool)
+        elapsed = perf_counter() - start
+        tokens = f"{run.tokens_used:,}" if run.tokens_used is not None else "unavailable"
         typer.echo(run.answer)
+        typer.echo(f"\nTime taken: {elapsed:.2f} s | Tokens used: {tokens}")
         if not run.completed:
             raise typer.Exit(1)
     except (OSError, ValueError, sqlite3.Error, LLMError) as exc:
