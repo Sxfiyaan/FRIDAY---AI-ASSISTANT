@@ -29,6 +29,7 @@ class LoggingSettings(BaseModel):
 
 
 class AgentSettings(BaseModel):
+    local_pc: bool = False
     workspaces: list[Path] = Field(min_length=1)
     audit_db: Path
     eval_cases: Path

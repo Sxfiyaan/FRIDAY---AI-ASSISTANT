@@ -37,3 +37,12 @@ the CLI approval flow, the evaluation accepts preliminary reads where appropriat
 and non-streaming retries honor numeric Retry-After values within the request timeout.
 Each mutation case checks the actual file state and the number of approval prompts.
 The live score is one observed run; Ollama was not exercised for this milestone.
+
+### Windows PC access
+
+Enabled local-drive discovery, Windows known-folder aliases, file and folder name search,
+and Start menu app lookup and launch. The configured CLI policy asks for each read,
+write and destructive action. The evaluation runner approves fixture reads inside its
+temporary workspace. Verified Downloads resolution and Notepad discovery on this PC.
+App launch dispatch was tested with a simulated launcher. The full suite increased
+from 39 to 43 passing tests; Ruff and all ten offline evaluation cases passed.

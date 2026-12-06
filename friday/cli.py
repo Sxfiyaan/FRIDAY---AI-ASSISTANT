@@ -95,7 +95,7 @@ def agent(text: str) -> None:
     try:
         settings = load_settings()
         config = agent_config(settings)
-        run = run_agent(text, make_provider(settings), starter_tools(config.workspaces),
+        run = run_agent(text, make_provider(settings), starter_tools(config.workspaces, config.local_pc),
                         config, confirm_tool)
         typer.echo(run.answer)
         if not run.completed:

@@ -78,6 +78,9 @@ def evaluate(config: AgentSettings, provider: TurnProvider | None = None) -> tup
 
             def confirm(name: str, arguments: str, approval: bool = case.approval) -> bool:
                 nonlocal prompts
+                if name in {"get_time", "list_dir", "read_file"}:
+                    # Fixture reads are approved; mutation decisions are specified per case.
+                    return True
                 prompts += 1
                 return approval
 

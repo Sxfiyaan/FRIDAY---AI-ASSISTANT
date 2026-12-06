@@ -31,6 +31,12 @@ def run_agent(
         {"role": "user", "content": prompt},
     ]
     definitions = [tool.definition for tool in tools.values()]
+    if "find_path" in tools:
+        messages[0]["content"] = (
+            f"{messages[0]['content']} Use known folder names directly, e.g. Downloads/name.txt. "
+            "For an existing file or folder with an unknown location, use find_path. "
+            "Ask which path the user means when multiple matches fit. Use find_app for apps."
+        )
     calls: list[str] = []
     seen: set[tuple[str, str]] = set()
     steps = failures = 0

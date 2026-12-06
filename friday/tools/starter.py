@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from pydantic import Field
 
+from friday.tools.pc import pc_locations, register_pc_tools
 from friday.tools.registry import Arguments, Registry, Risk
 
 
@@ -20,11 +21,15 @@ class WriteArgs(FileArgs):
     content: str = Field(max_length=64_000)
 
 
-def starter_tools(allowed: list[Path]) -> Registry:
+def starter_tools(allowed: list[Path], local_pc: bool = False) -> Registry:
     roots = [p.resolve(strict=True) for p in allowed]
     if not roots or not all(p.is_dir() for p in roots):
         raise ValueError("Configure at least one existing workspace directory.")
     tools = Registry()
+    aliases: dict[str, Path] = {}
+    if local_pc and os.name == "nt":
+        drives, aliases = pc_locations()
+        roots.extend(drives)
 
     def resolve(name: str) -> Path:
         windows = PureWindowsPath(name)
@@ -36,10 +41,16 @@ def starter_tools(allowed: list[Path]) -> Registry:
             if part not in {windows.anchor, ".", ".."}
         ):
             raise ValueError("Unsupported workspace path")
-        path = (roots[0] / name).resolve()
+        given = Path(name)
+        if given.parts and given.parts[0].casefold() in aliases:
+            given = aliases[given.parts[0].casefold()].joinpath(*given.parts[1:])
+        path = (roots[0] / given).resolve()
         if not any(path.is_relative_to(root) for root in roots):
             raise ValueError("Path outside allowed workspace")
         return path
+
+    if local_pc and os.name == "nt":
+        register_pc_tools(tools, drives, aliases, resolve)
 
     @tools.register(Arguments, Risk.READ)
     def get_time(args: Arguments) -> str:

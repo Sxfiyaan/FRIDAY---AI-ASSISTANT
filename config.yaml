@@ -14,11 +14,12 @@ request:
 logging:
   path: logs/friday.jsonl
 agent:
+  local_pc: true
   workspaces: [work]
   audit_db: logs/tool-audit.sqlite3
   eval_cases: evals/milestone1.yaml
   permissions:
-    READ: allow
+    READ: ask
     WRITE: ask
     DESTRUCTIVE: ask
     NEVER: deny
